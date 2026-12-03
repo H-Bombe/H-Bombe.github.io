@@ -20,6 +20,18 @@
             --danger-bg: #fef2f2;
             --success: #059669;
             --success-bg: #ecfdf5;
+            --google: #ea4335;
+            --google-hover: #d33828;
+        }
+        
+        .btn-google {
+            background: var(--google);
+            color: #ffffff;
+            margin-top: 10px; /* Добавит небольшой отступ от кнопки GitHub */
+        }
+        
+        .btn-google:hover:not(:disabled) {
+            background: var(--google-hover);
         }
 
         * {
@@ -336,6 +348,7 @@
             <div class="divider">или</div>
 
             <button id="githubBtn" class="btn btn-github" type="button">Продолжить с GitHub</button>
+            <button id="googleBtn" class="btn btn-google" type="button">Продолжить с Google</button>
         </section>
 
         <!-- ЭКРАН ПРОФИЛЯ -->
@@ -375,6 +388,7 @@
             createUserWithEmailAndPassword,
             signInWithPopup,
             GithubAuthProvider,
+            GoogleAuthProvider,
             onAuthStateChanged,
             signOut
         } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
@@ -402,6 +416,7 @@
         const passwordInput = document.getElementById("passwordInput");
         const emailSubmitBtn = document.getElementById("emailSubmitBtn");
         const githubBtn = document.getElementById("githubBtn");
+        const googleBtn = document.getElementById("googleBtn");
         const logoutBtn = document.getElementById("logoutBtn");
 
         const userAvatar = document.getElementById("userAvatar");
@@ -418,7 +433,8 @@
 
         const providerLabels = {
             "password": "Электронная почта (пароль)",
-            "github.com": "GitHub"
+            "github.com": "GitHub",
+            "google.com": "Google"
         };
 
         const formatProviderName = (providerId) => providerLabels[providerId] || providerId || "Неизвестно";
@@ -444,6 +460,7 @@
             loader.style.display = loading ? "block" : "none";
             emailSubmitBtn.disabled = loading;
             githubBtn.disabled = loading;
+            googleBtn.disabled = loading;
             logoutBtn.disabled = loading;
         };
 
@@ -524,6 +541,21 @@
                 } else {
                     showError("Ошибка GitHub: " + error.message);
                 }
+            } finally {
+                setLoading(false);
+            }
+        });
+
+        googleBtn.addEventListener("click", async () => {
+            hideAlerts();
+            setLoading(true);
+        
+            const provider = new GoogleAuthProvider();
+            try {
+                await signInWithPopup(auth, provider);
+                showSuccess("Вход через Google выполнен.");
+            } catch (error) {
+                showError("Ошибка Google: " + error.message);
             } finally {
                 setLoading(false);
             }
