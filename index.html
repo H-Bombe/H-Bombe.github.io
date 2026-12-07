@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Вход: Почта и GitHub — Firebase</title>
+    <title>Вход и база данных — Firebase</title>
     <style>
         :root {
             --bg-top: #0f172a;
@@ -23,13 +23,13 @@
             --google: #ea4335;
             --google-hover: #d33828;
         }
-        
+
         .btn-google {
             background: var(--google);
             color: #ffffff;
-            margin-top: 10px; /* Добавит небольшой отступ от кнопки GitHub */
+            margin-top: 10px;
         }
-        
+
         .btn-google:hover:not(:disabled) {
             background: var(--google-hover);
         }
@@ -55,7 +55,7 @@
             border-radius: 18px;
             padding: 32px;
             width: 100%;
-            max-width: 420px;
+            max-width: 440px;
             box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
         }
 
@@ -113,17 +113,25 @@
             color: #334155;
         }
 
-        .field input {
+        .field input,
+        .field textarea {
             width: 100%;
             padding: 11px 13px;
             border: 1px solid var(--border);
             border-radius: 10px;
             font-size: 15px;
+            font-family: inherit;
             outline: none;
             transition: border-color 0.15s, box-shadow 0.15s;
         }
 
-        .field input:focus {
+        .field textarea {
+            min-height: 84px;
+            resize: vertical;
+        }
+
+        .field input:focus,
+        .field textarea:focus {
             border-color: var(--accent);
             box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.15);
         }
@@ -274,6 +282,32 @@
             color: #1e293b;
         }
 
+        .db-box {
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 14px;
+        }
+
+        .db-box-title {
+            margin: 0 0 10px;
+            font-size: 15px;
+            font-weight: 700;
+        }
+
+        .db-output {
+            margin-top: 12px;
+            padding: 10px 12px;
+            background: #ffffff;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font-size: 13px;
+            color: #0f172a;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
         .btn-logout {
             background: #f1f5f9;
             color: #0f172a;
@@ -326,7 +360,7 @@
         <!-- ЭКРАН АВТОРИЗАЦИИ -->
         <section id="login-section">
             <h1 class="title">Авторизация</h1>
-            <p class="subtitle">Войдите через электронную почту или GitHub</p>
+            <p class="subtitle">Войдите через электронную почту, GitHub или Google</p>
 
             <div class="mode-switch" role="tablist" aria-label="Режим почты">
                 <button id="tabLogin" class="mode-btn active" type="button">Вход</button>
@@ -351,7 +385,7 @@
             <button id="googleBtn" class="btn btn-google" type="button">Продолжить с Google</button>
         </section>
 
-        <!-- ЭКРАН ПРОФИЛЯ -->
+        <!-- ЭКРАН ПРОФИЛЯ И БАЗЫ ДАННЫХ -->
         <section id="profile-section">
             <div class="profile-header">
                 <img id="userAvatar" class="avatar" src="" alt="Аватар пользователя">
@@ -369,6 +403,22 @@
                 <div class="auth-meta-row">
                     <span class="meta-label">Провайдеры аккаунта:</span>
                     <div id="linkedProviders" class="providers-list"></div>
+                </div>
+            </div>
+
+            <div class="db-box">
+                <h3 class="db-box-title">Данные в Realtime Database</h3>
+                <form id="dbForm">
+                    <div class="field">
+                        <label for="noteInput">Моя заметка</label>
+                        <textarea id="noteInput" placeholder="Введите текст для сохранения в БД..."></textarea>
+                    </div>
+                    <button id="saveNoteBtn" class="btn btn-primary" type="submit">Сохранить в БД</button>
+                </form>
+
+                <div class="db-output">
+                    <strong>Текущее значение из БД:</strong>
+                    <div id="dbValue">Загрузка...</div>
                 </div>
             </div>
 
@@ -392,6 +442,12 @@
             onAuthStateChanged,
             signOut
         } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+        import {
+            getDatabase,
+            ref,
+            set,
+            onValue
+        } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 
         const firebaseConfig = {
             apiKey: "AIzaSyDV_AAQ0H9y21UmzhHqtoacpcRIbXmgH58",
@@ -406,6 +462,7 @@
 
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
+        const db = getDatabase(app);
 
         const loginSection = document.getElementById("login-section");
         const profileSection = document.getElementById("profile-section");
@@ -425,11 +482,18 @@
         const authMethodBadge = document.getElementById("authMethodBadge");
         const linkedProviders = document.getElementById("linkedProviders");
 
+        const dbForm = document.getElementById("dbForm");
+        const noteInput = document.getElementById("noteInput");
+        const saveNoteBtn = document.getElementById("saveNoteBtn");
+        const dbValue = document.getElementById("dbValue");
+
         const loader = document.getElementById("loader");
         const errorMsg = document.getElementById("errorMsg");
         const successMsg = document.getElementById("successMsg");
 
         let isRegisterMode = false;
+        let currentUserId = null;
+        let unsubscribeDb = null;
 
         const providerLabels = {
             "password": "Электронная почта (пароль)",
@@ -462,6 +526,7 @@
             githubBtn.disabled = loading;
             googleBtn.disabled = loading;
             logoutBtn.disabled = loading;
+            saveNoteBtn.disabled = loading;
         };
 
         const setAuthMode = (register) => {
@@ -473,11 +538,46 @@
             hideAlerts();
         };
 
+        const subscribeToUserNote = (uid) => {
+            if (unsubscribeDb) {
+                unsubscribeDb();
+                unsubscribeDb = null;
+            }
+
+            const noteRef = ref(db, `users/${uid}/note`);
+            dbValue.textContent = "Загрузка...";
+
+            unsubscribeDb = onValue(
+                noteRef,
+                (snapshot) => {
+                    const val = snapshot.val();
+                    if (val && typeof val === "object") {
+                        dbValue.textContent = val.text || "(пусто)";
+                        if (!noteInput.value) {
+                            noteInput.value = val.text || "";
+                        }
+                    } else if (typeof val === "string") {
+                        dbValue.textContent = val || "(пусто)";
+                        if (!noteInput.value) {
+                            noteInput.value = val;
+                        }
+                    } else {
+                        dbValue.textContent = "Пока записей нет";
+                    }
+                },
+                (error) => {
+                    dbValue.textContent = "Ошибка чтения из БД";
+                    showError("Ошибка чтения БД: " + error.message);
+                }
+            );
+        };
+
         tabLogin.addEventListener("click", () => setAuthMode(false));
         tabRegister.addEventListener("click", () => setAuthMode(true));
 
         onAuthStateChanged(auth, (user) => {
             if (user) {
+                currentUserId = user.uid;
                 loginSection.style.display = "none";
                 profileSection.style.display = "block";
 
@@ -496,9 +596,42 @@
                     chip.textContent = formatProviderName(id);
                     linkedProviders.appendChild(chip);
                 });
+
+                subscribeToUserNote(user.uid);
             } else {
+                currentUserId = null;
+                if (unsubscribeDb) {
+                    unsubscribeDb();
+                    unsubscribeDb = null;
+                }
+                noteInput.value = "";
+                dbValue.textContent = "—";
                 profileSection.style.display = "none";
                 loginSection.style.display = "block";
+            }
+        });
+
+        dbForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideAlerts();
+
+            if (!currentUserId) {
+                showError("Сначала выполните вход в аккаунт.");
+                return;
+            }
+
+            setLoading(true);
+            try {
+                const text = noteInput.value.trim();
+                await set(ref(db, `users/${currentUserId}/note`), {
+                    text,
+                    updatedAt: new Date().toISOString()
+                });
+                showSuccess("Данные успешно сохранены в базу.");
+            } catch (error) {
+                showError("Ошибка записи в БД: " + error.message);
+            } finally {
+                setLoading(false);
             }
         });
 
@@ -549,7 +682,7 @@
         googleBtn.addEventListener("click", async () => {
             hideAlerts();
             setLoading(true);
-        
+
             const provider = new GoogleAuthProvider();
             try {
                 await signInWithPopup(auth, provider);
