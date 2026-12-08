@@ -448,6 +448,13 @@
             set,
             onValue
         } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+        import { 
+            getFirestore, 
+            doc, 
+            setDoc, 
+            onSnapshot 
+        } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
 
         const firebaseConfig = {
             apiKey: "AIzaSyDV_AAQ0H9y21UmzhHqtoacpcRIbXmgH58",
@@ -463,6 +470,7 @@
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
         const db = getDatabase(app);
+        const firestore = getFirestore(app);
 
         const loginSection = document.getElementById("login-section");
         const profileSection = document.getElementById("profile-section");
@@ -543,33 +551,25 @@
                 unsubscribeDb();
                 unsubscribeDb = null;
             }
-
-            const noteRef = ref(db, `users/${uid}/note`);
+        
+            const docRef = doc(firestore, "users", uid);
             dbValue.textContent = "Загрузка...";
-
-            unsubscribeDb = onValue(
-                noteRef,
-                (snapshot) => {
-                    const val = snapshot.val();
-                    if (val && typeof val === "object") {
-                        dbValue.textContent = val.text || "(пусто)";
-                        if (!noteInput.value) {
-                            noteInput.value = val.text || "";
-                        }
-                    } else if (typeof val === "string") {
-                        dbValue.textContent = val || "(пусто)";
-                        if (!noteInput.value) {
-                            noteInput.value = val;
-                        }
-                    } else {
-                        dbValue.textContent = "Пока записей нет";
+        
+            // Подписываемся на документ пользователя в коллекции "users"
+            unsubscribeDb = onSnapshot(docRef, (docSnap) => {
+                if (docSnap.exists()) {
+                    const data = docSnap.data();
+                    dbValue.textContent = data.text || "(пусто)";
+                    if (!noteInput.value) {
+                        noteInput.value = data.text || "";
                     }
-                },
-                (error) => {
-                    dbValue.textContent = "Ошибка чтения из БД";
-                    showError("Ошибка чтения БД: " + error.message);
+                } else {
+                    dbValue.textContent = "Пока записей нет";
                 }
-            );
+            }, (error) => {
+                dbValue.textContent = "Ошибка чтения из Firestore";
+                showError("Ошибка чтения: " + error.message);
+            });
         };
 
         tabLogin.addEventListener("click", () => setAuthMode(false));
@@ -623,13 +623,14 @@
             setLoading(true);
             try {
                 const text = noteInput.value.trim();
-                await set(ref(db, `users/${currentUserId}/note`), {
+                // Сохраняем в коллекцию "users" в документ с ID пользователя
+                await setDoc(doc(firestore, "users", currentUserId), {
                     text,
                     updatedAt: new Date().toISOString()
                 });
-                showSuccess("Данные успешно сохранены в базу.");
+                showSuccess("Данные успешно сохранены в Firestore.");
             } catch (error) {
-                showError("Ошибка записи в БД: " + error.message);
+                showError("Ошибка записи в Firestore: " + error.message);
             } finally {
                 setLoading(false);
             }
